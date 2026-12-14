@@ -369,6 +369,60 @@ def test_admin_triggers_send_modified_within_seconds(monkeypatch):
         assert call["data"]["modifiedWithinSeconds"] == 3600
 
 
+def _offline_client() -> KarakeepAPI:
+    """A client with just enough state for methods that only build requests."""
+    client = KarakeepAPI.__new__(KarakeepAPI)
+    client.verbose = False
+    client.disable_response_validation = True
+    return client
+
+
+def test_upload_a_singlefile_archive_from_bytes(monkeypatch):
+    """Bytes are sent as an HTML file next to a plain `url` form field."""
+    calls = _capture_call(monkeypatch)
+    client = _offline_client()
+
+    client.upload_a_singlefile_archive(
+        "https://example.com/a", b"<html></html>", if_exists="overwrite-recrawl"
+    )
+
+    (call,) = calls
+    assert (call["method"], call["endpoint"]) == ("POST", "bookmarks/singlefile")
+    assert call["params"] == {"ifexists": "overwrite-recrawl"}
+    assert call["files"] == {
+        "url": (None, "https://example.com/a"),
+        "file": ("page.html", b"<html></html>", "text/html"),
+    }
+
+
+def test_upload_a_singlefile_archive_from_path(monkeypatch, tmp_path):
+    """A path is read from disk and keeps its basename; if_exists defaults to skip."""
+    calls = _capture_call(monkeypatch)
+    client = _offline_client()
+    archive = tmp_path / "saved.html"
+    archive.write_bytes(b"<p>hi</p>")
+
+    client.upload_a_singlefile_archive("https://example.com/b", str(archive))
+
+    assert calls[0]["params"] == {"ifexists": "skip"}
+    assert calls[0]["files"]["file"] == ("saved.html", b"<p>hi</p>", "text/html")
+
+
+def test_upload_a_new_asset_builds_file_part(monkeypatch, tmp_path):
+    """Regression guard for the shared multipart helper used by upload_a_new_asset."""
+    calls = _capture_call(monkeypatch)
+    client = _offline_client()
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+
+    client.upload_a_new_asset(str(pdf))
+    with pytest.raises(FileNotFoundError):
+        client.upload_a_new_asset(str(tmp_path / "missing.pdf"))
+
+    assert calls[0]["endpoint"] == "assets"
+    assert calls[0]["files"] == {"file": ("doc.pdf", b"%PDF-1.4", "application/pdf")}
+
+
 @pytest.mark.parametrize(
     "command, option, method_name",
     [

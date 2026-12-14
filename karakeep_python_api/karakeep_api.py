@@ -985,6 +985,64 @@ class KarakeepAPI:
             return datatypes.Bookmark.model_validate(response_data)
 
     @optional_typecheck
+    def upload_a_singlefile_archive(
+        self,
+        url: str,
+        file: Union[str, bytes],
+        file_name: Optional[str] = None,
+        if_exists: Literal[
+            "skip", "overwrite", "overwrite-recrawl", "append", "append-recrawl"
+        ] = "skip",
+    ) -> Union[datatypes.Bookmark, dict[str, Any], list[Any]]:
+        """
+        Create a link bookmark from a page archive, e.g. made by the SingleFile
+        browser extension. Corresponds to POST /bookmarks/singlefile.
+
+        This endpoint is not part of Karakeep's OpenAPI spec but is documented at
+        https://docs.karakeep.app/integrations/singlefile. Karakeep stores the archive
+        as the bookmark's precrawled archive and builds its content from it instead
+        of fetching the URL.
+
+        Args:
+            url: The original URL of the page.
+            file: Path to the HTML archive, or its content as bytes.
+            file_name: Name sent to the server. Defaults to the basename of the path,
+                       or "page.html" when `file` is bytes.
+            if_exists: What to do when a bookmark with this URL already exists:
+                       "skip" (default, leave it as is), "overwrite" (replace its
+                       latest archive), "append" (add the archive next to the existing
+                       ones), and their "-recrawl" variants which also re-crawl the
+                       bookmark from the new archive.
+
+        Returns:
+            datatypes.Bookmark: The created (or already existing) bookmark.
+            If response validation is disabled, returns the raw API response (dict/list).
+
+        Raises:
+            FileNotFoundError: If `file` is a path that does not exist.
+            APIError: If the API request fails (e.g., file too large).
+            pydantic.ValidationError: If response validation fails (and is not disabled).
+        """
+        if isinstance(file, bytes) and file_name is None:
+            file_name = "page.html"
+        files = {
+            # (None, value) sends a plain form field rather than a file
+            "url": (None, url),
+            "file": self._multipart_file(
+                file, file_name, default_mime_type="text/html"
+            ),
+        }
+        response_data = self._call(
+            "POST", "bookmarks/singlefile", params={"ifexists": if_exists}, files=files
+        )
+
+        if self.disable_response_validation:
+            logger.debug("Skipping response validation as requested.")
+            return response_data
+        else:
+            return datatypes.Bookmark.model_validate(response_data)
+
+    @optional_typecheck
     def search_bookmarks(
         self,
         q: str,  # Search query is required
@@ -2394,6 +2452,48 @@ class KarakeepAPI:
         # No Pydantic validation applied here as the spec defines a simple dict response
         return response_data
 
+    def _multipart_file(
+        self,
+        file: Union[str, bytes],
+        file_name: Optional[str] = None,
+        default_mime_type: str = "application/octet-stream",
+    ) -> tuple[str, bytes, str]:
+        """
+        Build the (file_name, content, mime_type) tuple of a multipart file field.
+
+        Args:
+            file: Path to a file to read, or the raw content as bytes.
+            file_name: Name sent to the server. Defaults to the file's basename for
+                       a path, and to "upload" for bytes.
+            default_mime_type: MIME type used when none can be guessed from the name.
+
+        Raises:
+            FileNotFoundError: If `file` is a path that does not exist.
+            APIError: If the file cannot be read.
+        """
+        import os
+        import mimetypes
+
+        if isinstance(file, bytes):
+            content = file
+            file_name = file_name or "upload"
+        else:
+            if not os.path.isfile(file):
+                raise FileNotFoundError(f"File not found: {file}")
+            file_name = file_name or os.path.basename(file)
+            try:
+                with open(file, "rb") as f:
+                    content = f.read()
+            except IOError as e:
+                raise APIError(f"Failed to read file {file}: {e}") from e
+
+        mime_type = mimetypes.guess_type(file_name)[0] or default_mime_type
+        if self.verbose:
+            logger.debug(
+                f"Prepared upload: {file_name} ({len(content)} bytes, type: {mime_type})"
+            )
+        return (file_name, content, mime_type)
+
     @optional_typecheck
     def upload_a_new_asset(
         self, file: str
@@ -2413,35 +2513,9 @@ class KarakeepAPI:
             APIError: If the API request fails (e.g., unsupported file type, file too large).
             pydantic.ValidationError: If response validation fails (and is not disabled).
         """
-        import os
-        import mimetypes
-
-        # Validate file path exists
-        if not os.path.isfile(file):
-            raise FileNotFoundError(f"File not found: {file}")
-
-        # Get filename from path
-        file_name = os.path.basename(file)
-
-        # Detect MIME type
-        mime_type, _ = mimetypes.guess_type(file)
-        if mime_type is None:
-            mime_type = "application/octet-stream"
-
-        if self.verbose:
-            logger.debug(
-                f"Uploading asset: {file} (filename: {file_name}, type: {mime_type})"
-            )
-
-        # Prepare file for upload
-        try:
-            with open(file, "rb") as f:
-                file_content = f.read()
-            # Note: The 'file' key must match the OpenAPI spec parameter name
-            files = {"file": (file_name, file_content, mime_type)}
-            response_data = self._call("POST", "assets", files=files)
-        except IOError as e:
-            raise APIError(f"Failed to read file {file}: {e}") from e
+        # Note: The 'file' key must match the OpenAPI spec parameter name
+        files = {"file": self._multipart_file(file)}
+        response_data = self._call("POST", "assets", files=files)
 
         if self.disable_response_validation:
             logger.debug("Skipping response validation as requested.")
