@@ -9,7 +9,7 @@ It's based on [Omnivore2Karakeep-Highlights](../omnivore2karakeep-highlights), b
 ## Installation
 
 ```bash
-pip install "karakeep-python-api>=1.10.0" fire tqdm requests beautifulsoup4 markdown rapidfuzz
+pip install "karakeep-python-api>=1.11.0" fire tqdm requests beautifulsoup4 markdown rapidfuzz
 ```
 
 ## Usage

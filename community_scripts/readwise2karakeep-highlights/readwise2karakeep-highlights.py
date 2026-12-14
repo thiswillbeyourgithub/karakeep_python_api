@@ -935,22 +935,16 @@ def reader_copy_document(copy: ReaderCopy) -> bytes:
     return html.encode("utf-8")
 
 
-def post_reader_copy(karakeep: KarakeepAPI, gap: Gap) -> dict:
-    # Karakeep's SingleFile endpoint is the only way to recrawl one bookmark,
-    # and the client has no method for it
-    return karakeep._call(
-        "POST",
-        "bookmarks/singlefile",
-        params={"ifexists": "overwrite-recrawl"},
-        files={
-            "url": (None, gap.url),
-            "file": (
-                f"{gap.copy.doc_id}.html",
-                reader_copy_document(gap.copy),
-                "text/html",
-            ),
-        },
+def post_reader_copy(karakeep: KarakeepAPI, gap: Gap) -> str:
+    """Upload Reader's copy of the page and return the bookmark id it landed on."""
+    # Karakeep's SingleFile endpoint is the only way to recrawl one bookmark
+    bookmark = karakeep.upload_a_singlefile_archive(
+        url=gap.url,
+        file=reader_copy_document(gap.copy),
+        file_name=f"{gap.copy.doc_id}.html",
+        if_exists="overwrite-recrawl",
     )
+    return bookmark.id
 
 
 def iso_utc(value: Optional[str]) -> Optional[str]:
@@ -1012,7 +1006,7 @@ def upload_reader_copy(
         save()
         unanswered = False
         try:
-            saved_to = post_reader_copy(karakeep, gap).get("id")
+            saved_to = post_reader_copy(karakeep, gap)
             if saved_to != gap.bookmark.id:
                 raise RuntimeError(f"Karakeep put the copy on bookmark {saved_to}")
         except BaseException as e:
@@ -1037,7 +1031,7 @@ def upload_reader_copy(
     # the next run then finds it by its URL
     entry["pending_update"] = update
     save()
-    entry["karakeep_bookmark_id"] = post_reader_copy(karakeep, gap)["id"]
+    entry["karakeep_bookmark_id"] = post_reader_copy(karakeep, gap)
     update_bookmark(karakeep, entry, update)
 
 
