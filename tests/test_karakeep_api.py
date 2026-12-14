@@ -423,6 +423,24 @@ def test_upload_a_new_asset_builds_file_part(monkeypatch, tmp_path):
     assert calls[0]["files"] == {"file": ("doc.pdf", b"%PDF-1.4", "application/pdf")}
 
 
+def test_submit_problem_report_body(monkeypatch):
+    """diagnostics is omitted unless given, and forwarded as is when it is."""
+    calls = _capture_call(monkeypatch)
+    client = _offline_client()
+
+    client.submit_problem_report("bug", "Something broke badly")
+    client.submit_problem_report(
+        "other", "Feedback with details", diagnostics={"timezone": "Europe/Paris"}
+    )
+
+    assert [c["endpoint"] for c in calls] == ["problem-reports"] * 2
+    assert calls[0]["data"] == {
+        "category": "bug",
+        "description": "Something broke badly",
+    }
+    assert calls[1]["data"]["diagnostics"] == {"timezone": "Europe/Paris"}
+
+
 @pytest.mark.parametrize(
     "command, option, method_name",
     [

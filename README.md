@@ -92,6 +92,7 @@ Methods or CLI commands marked with ❌ should be used with caution as their beh
 | `admin_trigger_recrawl`          |   ❌   |  ❌  | Request body construction tested offline only. |
 | `admin_trigger_reindex`          |   ❌   |  ❌  | Request body construction tested offline only. |
 | `admin_trigger_inference`        |   ❌   |  ❌  | Request body construction tested offline only. |
+| `submit_problem_report`          |   ❌   |  ❌  | Request body construction tested offline only. |
 
 ## Installation
 

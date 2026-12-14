@@ -3092,3 +3092,36 @@ class KarakeepAPI:
         """
         self._call("POST", f"feeds/{feed_id}/fetch")
         return None
+
+    @optional_typecheck
+    def submit_problem_report(
+        self,
+        category: Literal["bug", "content", "performance", "account", "other"],
+        description: str,
+        diagnostics: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """
+        Report a problem or send feedback to the administrator of the Karakeep server.
+        Corresponds to POST /problem-reports.
+
+        The report is emailed to the administrator with the reporter's account details.
+        Problem reports must be enabled on the server.
+
+        Args:
+            category: The kind of problem.
+            description: What happened, 10 to 5000 characters.
+            diagnostics: Optional client details, e.g. {"userAgent": "...",
+                         "timezone": "Europe/Paris", "recentErrors": [{"message":
+                         "...", "timestamp": "..."}]}. See the OpenAPI spec for all keys.
+
+        Returns:
+            dict: {"reportId": "..."}, a reference ID that is also logged server-side.
+
+        Raises:
+            APIError: If the API request fails (e.g., 412 problem reports not enabled).
+        """
+        body: dict[str, Any] = {"category": category, "description": description}
+        # Omitted rather than sent as null: the spec has no null case for it.
+        if diagnostics is not None:
+            body["diagnostics"] = diagnostics
+        return self._call("POST", "problem-reports", data=body)
